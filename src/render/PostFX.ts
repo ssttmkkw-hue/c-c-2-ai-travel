@@ -2,8 +2,7 @@
  * 后期管线（🔒 Claude 保留区）。全部在低分辨率下完成，最后由 CSS 放大成像素块。
  *
  * 每帧 5 步：
- *   1. 场景 → rtScene（颜色 + 自发光 + 深度）。自发光是第 2 个输出，由 toonMaterial 写入
- *   2. 场景（法线覆盖材质）→ rtNormal
+ *   1. 场景只画一遍 → rtScene（颜色 + 自发光 + 法线 + 深度）。后两个输出由 toonMaterial 写入
  *   3. 描边合成 → rtComp：深度不连续 = 轮廓线（墨线），法线不连续 = 棱线（提亮）
  *      然后在 rtComp 上叠加 FX 层（粒子、云等不需要描边的物体）
  *   4. 自发光 → 半分辨率模糊 = 泛光（霓虹、灯笼、太阳的光晕）
@@ -137,12 +136,10 @@ export class PostFX {
   bloomStrength = 0.9;
 
   private rtScene: THREE.WebGLRenderTarget;
-  private rtNormal: THREE.WebGLRenderTarget;
   private rtComp: THREE.WebGLRenderTarget;
   private rtBloomA: THREE.WebGLRenderTarget;
   private rtBloomB: THREE.WebGLRenderTarget;
 
-  private normalMat = new THREE.MeshNormalMaterial();
   private quadScene = new THREE.Scene();
   private quadCam = new THREE.Camera();
   private quad: THREE.Mesh;
@@ -153,10 +150,9 @@ export class PostFX {
 
   constructor(private renderer: THREE.WebGLRenderer) {
     const nearest = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter };
-    this.rtScene = new THREE.WebGLRenderTarget(1, 1, { ...nearest, count: 2, type: THREE.HalfFloatType });
+    this.rtScene = new THREE.WebGLRenderTarget(1, 1, { ...nearest, count: 3, type: THREE.HalfFloatType });
     this.rtScene.depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);
     this.rtScene.textures[1].minFilter = this.rtScene.textures[1].magFilter = THREE.LinearFilter;
-    this.rtNormal = new THREE.WebGLRenderTarget(1, 1, nearest);
     this.rtComp = new THREE.WebGLRenderTarget(1, 1, { ...nearest, type: THREE.HalfFloatType });
     const linear = { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, type: THREE.HalfFloatType, depthBuffer: false };
     this.rtBloomA = new THREE.WebGLRenderTarget(1, 1, linear);
@@ -173,7 +169,7 @@ export class PostFX {
       {
         tColor: { value: this.rtScene.textures[0] },
         tDepth: { value: this.rtScene.depthTexture },
-        tNormal: { value: this.rtNormal.texture },
+        tNormal: { value: this.rtScene.textures[2] },
         texel: { value: new THREE.Vector2() },
         inkColor: { value: new THREE.Color(0x1a1020) },
         fogColor: { value: new THREE.Color(0xffffff) },
@@ -197,7 +193,6 @@ export class PostFX {
 
   setSize(w: number, h: number): void {
     this.rtScene.setSize(w, h);
-    this.rtNormal.setSize(w, h);
     this.rtComp.setSize(w, h);
     const bw = Math.max(1, w >> 1);
     const bh = Math.max(1, h >> 1);
@@ -228,20 +223,13 @@ export class PostFX {
     r.shadowMap.needsUpdate = true; // 阴影每帧只渲染一次（autoUpdate 已关）
     r.setClearColor(this.black, 1);
 
-    // 1. 颜色 + 自发光 + 深度
+    // 1. 颜色 + 自发光 + 法线 + 深度（一遍画完）
     camera.layers.set(0);
     r.setRenderTarget(this.rtScene);
     r.clear();
     r.render(scene, camera);
 
-    // 2. 法线
-    scene.overrideMaterial = this.normalMat;
-    r.setRenderTarget(this.rtNormal);
-    r.clear();
-    r.render(scene, camera);
-    scene.overrideMaterial = null;
-
-    // 3. 描边合成，再叠 FX 层
+    // 2. 描边合成，再叠 FX 层
     r.setRenderTarget(this.rtComp);
     r.clear();
     this.draw(this.compMat);

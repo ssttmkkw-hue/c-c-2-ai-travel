@@ -22,14 +22,15 @@ const gradientMap = (() => {
 
 const matCache = new Map<string, THREE.MeshToonMaterial>();
 
-/** 给片元着色器加第 2 个输出：自发光（受雾衰减；不发光的不透明物体写黑色，正好遮住后面的光） */
+/** 给片元着色器加额外输出：视图空间法线（描边用）和自发光（受雾衰减；不发光的不透明物体写黑色，正好遮住后面的光） */
 function writeEmissiveOutput(shader: { fragmentShader: string }): void {
   shader.fragmentShader = shader.fragmentShader
-    .replace('void main() {', 'layout(location = 1) out highp vec4 gEmissive;\nvoid main() {')
+    .replace('void main() {', 'layout(location = 1) out highp vec4 gEmissive;\nlayout(location = 2) out highp vec4 gNormal;\nvoid main() {')
     .replace(
       '#include <dithering_fragment>',
       `#include <dithering_fragment>
       gEmissive = vec4(totalEmissiveRadiance, gl_FragColor.a);
+      gNormal = vec4(normalize(normal) * 0.5 + 0.5, 1.0);
       #ifdef USE_FOG
         gEmissive.rgb *= 1.0 - fogFactor;
       #endif`,

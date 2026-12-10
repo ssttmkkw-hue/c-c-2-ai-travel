@@ -14,8 +14,8 @@
 | [T05](T05-ui-passport.md) | 护照选卡界面 | 🖥 UI | — | done |
 | [T06](T06-ui-settings-hud.md) | 设置面板 + 正式 HUD | 🖥 UI | — | done |
 | [T07](T07-travel-transition.md) | 地图切换过场动画 | 🖥 UI | T05 | done |
-| [T08](T08-map-giza.md) | 吉萨地图卡完整版 | 🎨 美术 | T01 | todo |
-| [T09](T09-map-paris.md) | 巴黎地图卡（新） | 🎨 美术 | T01 | todo |
+| [T08](T08-map-giza.md) | 吉萨地图卡完整版 | 🎨 美术 | T01 | done |
+| [T09](T09-map-paris.md) | 巴黎地图卡（新） | 🎨 美术 | T01 | done |
 | [T10](T10-npc-dialogue.md) | NPC 对话框 | 🖥 UI | — | done |
 | [T11](T11-ambient-fx.md) | 环境特效（花瓣/沙尘/云） | ✨ 特效 | — | todo |
 | [T12](T12-ui-key-routing.md) | UI 迁移到按键路由 + 收尾 | 🖥 UI | T05, T06, T10 | done |
@@ -25,13 +25,14 @@
 | [T16](T16-juice.md) | 手感与动效 | ✨ 特效 | — | todo |
 | [T17](T17-audio.md) | 音效与音乐（程序合成） | 🔊 音频 | — | todo |
 | [T18](T18-ground-detail.md) | 地面与环境细节（东京） | 🎨 美术 | — | todo |
+| [T19](T19-giza-paris-gameplay.md) | 吉萨、巴黎：补玩法 + 地面细节 + 边界 | 🎨 美术 + 内容 | T14, T18 | todo |
 
 建议顺序（当前）：**先把东京做成“样板间”**，再铺到其他地图。
 
 1. T13（玩法界面）+ T14（东京玩法）+ T18（东京地面细节）—— 可并行，优先级最高
 2. T16（手感）+ T17（声音）—— 可并行
 3. T15（拍照）
-4. T08 / T09 / T11 —— 按样板间的标准做（卡片已补充新要求）
+4. T19（把吉萨、巴黎补到样板间的标准）+ T11（环境特效）
 
 ## Claude 保留任务（Cursor 不做）
 

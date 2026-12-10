@@ -14,6 +14,7 @@ const VERT = /* glsl */ `
 
 const FRAG = /* glsl */ `
   layout(location = 1) out highp vec4 gEmissive;
+  layout(location = 2) out highp vec4 gNormal;
   uniform vec3 top;
   uniform vec3 horizon;
   uniform vec3 sunColor;
@@ -32,6 +33,7 @@ const FRAG = /* glsl */ `
     c = mix(c, sunColor, disc);
     gl_FragColor = vec4(c, 1.0);
     gEmissive = vec4(sunColor * (disc * 0.9 + halo * 0.08), 1.0);
+    gNormal = vec4(0.5, 0.5, 1.0, 1.0);
   }
 `;
 
