@@ -6,6 +6,8 @@ import { Engine } from '@/core/Engine';
 import { bus } from '@/core/events';
 import { World } from '@/world/World';
 import { Player } from '@/player/Player';
+import { initGoals } from '@/game/goals';
+import { save } from '@/game/save';
 import { MAP_CARDS } from '@/world/registry';
 import { mountNpcBubble } from '@/npc/bubble';
 import { mountDebugHud } from '@/ui/debugHud';
@@ -19,6 +21,7 @@ import { mountWardrobe } from '@/ui/wardrobe';
 const engine = new Engine(document.getElementById('app')!);
 const world = new World(engine);
 const player = new Player(engine, world);
+initGoals();
 const ui = document.getElementById('ui')!;
 mountSettings(ui);
 mountHud(ui);
@@ -28,9 +31,11 @@ mountTransition(ui);
 mountWardrobe(ui);
 mountNpcBubble(ui, engine, world);
 mountDebugHud(ui);
+// 让衣柜等界面知道存档里穿着哪套
+bus.emit('outfit:equip', { outfitId: save.data.equipped });
 
 // 开发调试用：仅 dev 模式下在控制台暴露 __game。需要调试的对象都加在这里，不要另开全局变量
-if (import.meta.env.DEV) (window as any).__game = { engine, world, player, bus, dialogue };
+if (import.meta.env.DEV) (window as any).__game = { engine, world, player, bus, dialogue, save };
 
 bus.emit('map:request', { id: MAP_CARDS[0].id });
 engine.start();

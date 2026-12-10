@@ -11,9 +11,13 @@ export interface Settings {
   outline: boolean;
   /** 鼠标灵敏度 */
   mouseSensitivity: number;
+  /** 音效音量 0~1 */
+  sfxVolume: number;
+  /** 音乐音量 0~1 */
+  musicVolume: number;
 }
 
-const DEFAULTS: Settings = { pixelSize: 4, outline: true, mouseSensitivity: 1 };
+const DEFAULTS: Settings = { pixelSize: 4, outline: true, mouseSensitivity: 1, sfxVolume: 0.7, musicVolume: 0.5 };
 const KEY = 'ai-travel:settings';
 
 function load(): Settings {

@@ -2,7 +2,7 @@ import type { Palette } from '@/render/palette';
 
 /** 埃及：正午，沙金 + 天蓝 */
 export const palette: Palette = {
-  sky: '#7ec8f0',
+  sky: '#4fa8e8',
   fog: '#e8d6a8',
   fogNear: 50,
   fogFar: 160,

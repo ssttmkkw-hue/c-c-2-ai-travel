@@ -3,8 +3,10 @@
  * 规则详见 docs/ART_GUIDE.md
  */
 export interface Palette {
-  /** 天空 / 背景色 */
+  /** 天空天顶色（地平线自动过渡到 fog 色） */
   sky: string;
+  /** 可选：太阳方向 [x, y, z]（指向太阳）。默认 [0.5, 0.8, 0.3] 高角度。黄昏/清晨可以压低，影子更长 */
+  sunDir?: [number, number, number];
   /** 雾色（通常接近 sky，远景会融进去） */
   fog: string;
   fogNear: number;

@@ -5,9 +5,16 @@
 import * as THREE from 'three';
 import type { Engine } from '@/core/Engine';
 import { bus } from '@/core/events';
-import type { MapCardDef, MapBuildContext } from './MapCard';
+import type { MapCardDef, MapBuildContext, InteractableDef } from './MapCard';
+import { save } from '@/game/save';
 import type { Palette } from '@/render/palette';
-import { setOutlineColor } from '@/render/toon';
+import { Sky } from '@/render/Sky';
+import { toonMaterial } from '@/render/toon';
+
+/** 阴影只覆盖玩家周围这么大的范围（米）。范围越小阴影越精细 */
+const SHADOW_RANGE = 34;
+/** 收集品拾取距离（米） */
+const PICKUP_RADIUS = 1.1;
 import { getCard } from './registry';
 import { createRng } from './rng';
 import { spawnNpcs } from '@/npc/spawn';
@@ -18,6 +25,10 @@ export class World {
   colliders: THREE.Box3[] = [];
   /** 当前地图的 NPC 根节点（供交互检测） */
   npcs: { id: string; object: THREE.Object3D }[] = [];
+  /** 当前地图的可互动物体（Player 读取，做“按 E”检测） */
+  interactables: { def: InteractableDef; position: THREE.Vector3 }[] = [];
+  private collectibles: { obj: THREE.Object3D; key: string; group: string; baseY: number; phase: number }[] = [];
+  private zones: { id: string; x: number; z: number; r2: number; inside: boolean }[] = [];
   /** 玩家位置（由 Player 每帧写入），供地图卡 ctx.getPlayerPosition() 读取 */
   readonly playerPosition = new THREE.Vector3();
 
@@ -26,6 +37,9 @@ export class World {
   private sun = new THREE.DirectionalLight(0xffffff, 2);
   private hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
   private loading = false;
+  private sky = new Sky();
+  private sunDir = new THREE.Vector3(0.5, 0.8, 0.3).normalize();
+  private farGround = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), toonMaterial('#888888'));
 
   constructor(private engine: Engine) {
     const s = this.sun;
@@ -33,13 +47,26 @@ export class World {
     s.castShadow = true;
     s.shadow.mapSize.set(2048, 2048);
     const c = s.shadow.camera;
-    c.left = c.bottom = -60;
-    c.right = c.top = 60;
+    c.left = c.bottom = -SHADOW_RANGE;
+    c.right = c.top = SHADOW_RANGE;
     c.near = 1;
-    c.far = 150;
-    s.shadow.bias = -0.0005;
-    s.shadow.normalBias = 0.08;
-    engine.scene.add(s, s.target, this.hemi);
+    c.far = 160;
+    s.shadow.bias = -0.0015;
+    s.shadow.normalBias = 0.09;
+    // 灯光对所有层生效（FX 层的物体也能被照亮）
+    s.layers.enableAll();
+    this.hemi.layers.enableAll();
+    engine.scene.add(s, s.target, this.hemi, this.sky.mesh);
+    // 兜底地面：比任何地图都大，远处完全融进雾里，避免看到“地面尽头”
+    this.farGround.rotation.x = -Math.PI / 2;
+    this.farGround.position.y = -0.01; // 略低于地图自带的地面，颜色相同，接缝看不出来
+    this.farGround.receiveShadow = true;
+    engine.scene.add(this.farGround);
+    engine.onUpdate((dt, time) => {
+      this.sky.follow(engine.camera.position);
+      this.followShadow();
+      this.updateGameplay(dt, time);
+    });
     bus.on('map:request', ({ id }) => void this.load(id));
   }
 
@@ -79,6 +106,22 @@ export class World {
       onUpdate: (fn) => this.disposers.push(this.engine.onUpdate(fn)),
       rand,
       getPlayerPosition: () => this.playerPosition,
+      addInteractable: (def) => {
+        const position = new THREE.Vector3();
+        if ('isObject3D' in def.at) {
+          root.updateMatrixWorld(true);
+          def.at.getWorldPosition(position);
+        } else position.set(def.at.x, 0, def.at.z);
+        this.interactables.push({ def, position });
+      },
+      addCollectible: (obj, def) => {
+        const key = `${def.group}:${def.id}`;
+        if (save.card(card.id).collected.includes(key)) return null;
+        root.add(obj);
+        this.collectibles.push({ obj, key, group: def.group, baseY: obj.position.y, phase: rand() * 6.28 });
+        return obj;
+      },
+      addZone: (z) => this.zones.push({ id: z.id, x: z.x, z: z.z, r2: z.radius * z.radius, inside: false }),
     };
     this.applyPalette(card.palette);
     await card.build(ctx);
@@ -94,6 +137,9 @@ export class World {
     this.disposers = [];
     this.colliders = [];
     this.npcs = [];
+    this.interactables = [];
+    this.collectibles = [];
+    this.zones = [];
     if (!this.root) return;
     this.engine.scene.remove(this.root);
     // 材质是全局缓存的（toonMaterial），只释放几何体
@@ -103,15 +149,64 @@ export class World {
     this.root = null;
   }
 
+  /** 当前玩家所在的区域 id（拍照模式用） */
+  zonesAtPlayer(): string[] {
+    return this.zones.filter((z) => z.inside).map((z) => z.id);
+  }
+
+  /** 收集品动画与拾取、区域进入检测 */
+  private updateGameplay(dt: number, time: number): void {
+    const card = this.current;
+    if (!card || this.loading) return;
+    const p = this.playerPosition;
+
+    for (const z of this.zones) {
+      const dx = p.x - z.x;
+      const dz = p.z - z.z;
+      const inside = dx * dx + dz * dz <= z.r2;
+      if (inside && !z.inside) bus.emit('zone:enter', { id: z.id });
+      z.inside = inside;
+    }
+
+    for (let i = this.collectibles.length - 1; i >= 0; i--) {
+      const c = this.collectibles[i];
+      c.obj.rotation.y += dt * 1.8;
+      c.obj.position.y = c.baseY + Math.sin(time * 2.4 + c.phase) * 0.12;
+      const dx = p.x - c.obj.position.x;
+      const dz = p.z - c.obj.position.z;
+      if (dx * dx + dz * dz > PICKUP_RADIUS * PICKUP_RADIUS || Math.abs(p.y - c.baseY) > 2) continue;
+      this.collectibles.splice(i, 1);
+      const at = c.obj.getWorldPosition(new THREE.Vector3());
+      c.obj.removeFromParent();
+      save.card(card.id).collected.push(c.key);
+      save.commit();
+      bus.emit('collect:picked', { cardId: card.id, id: c.key, group: c.group, x: at.x, y: at.y, z: at.z });
+    }
+  }
+
+  /** 阴影相机跟随玩家，并对齐到阴影贴图的像素网格（否则走动时阴影边缘会抖） */
+  private followShadow(): void {
+    const texel = (SHADOW_RANGE * 2) / this.sun.shadow.mapSize.x;
+    const t = this.sun.target.position;
+    t.set(Math.round(this.playerPosition.x / texel) * texel, 0, Math.round(this.playerPosition.z / texel) * texel);
+    this.sun.position.copy(t).addScaledVector(this.sunDir, 80);
+    this.sun.target.updateMatrixWorld();
+  }
+
   private applyPalette(p: Palette): void {
     const scene = this.engine.scene;
-    scene.background = new THREE.Color(p.sky);
+    scene.background = null; // 天空由 Sky 穹顶绘制
     scene.fog = new THREE.Fog(p.fog, p.fogNear, p.fogFar);
+    const dir = new THREE.Vector3(...(p.sunDir ?? [0.5, 0.8, 0.3])).normalize();
+    this.sunDir.copy(dir);
+    this.farGround.material = toonMaterial(p.ground);
+    this.followShadow();
     this.sun.color.set(p.sun);
     this.sun.intensity = p.sunIntensity;
     this.hemi.color.set(p.skyLight);
     this.hemi.groundColor.set(p.groundLight);
     this.hemi.intensity = p.ambientIntensity;
-    setOutlineColor(p.outline);
+    this.sky.set(p.sky, p.fog, p.sun, dir);
+    this.engine.post.setStyle({ ink: p.outline, fog: p.fog, fogNear: p.fogNear, fogFar: p.fogFar });
   }
 }

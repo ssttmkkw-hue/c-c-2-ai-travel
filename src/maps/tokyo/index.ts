@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import type { MapCardDef, MapBuildContext } from '@/world/MapCard';
 import { pick } from '@/render/palette';
+import { bus } from '@/core/events';
 import * as kit from '@/art/kit';
 import { COLORS } from '@/art/colors';
 import {
@@ -76,9 +77,17 @@ const card: MapCardDef = {
       ],
     },
   ],
+  // 玩法示范（Claude 写的最小样例，Cursor 在任务卡 T14 中扩充内容和造型）
+  goals: [
+    { id: 'meet-guide', title: '和导游小樱打招呼', kind: 'talk', target: 'tokyo-guide' },
+    { id: 'reach-shrine', title: '走到参道尽头的本殿', hint: '穿过鸟居一直往前', kind: 'visit', target: 'shrine' },
+    { id: 'pray', title: '在本殿前参拜', kind: 'interact', target: 'offering', reward: { outfit: 'tokyo-yukata' } },
+    { id: 'cats', title: '找到 3 只招财猫', hint: '有一只躲在霓虹小街', kind: 'collect', target: 'cat', count: 3 },
+  ],
   build(ctx) {
     const p = ctx.palette;
     const budget = track(ctx);
+    buildGameplaySample(ctx);
 
     budget.add(kit.box(200, 0.24, 200, p.ground, { y: -0.12, outline: false, shadow: false }));
 
@@ -102,6 +111,34 @@ const card: MapCardDef = {
     }
   },
 };
+
+/** 玩法示范：区域、可互动物体、收集品各一种。造型是占位，T14 会换掉 */
+function buildGameplaySample(ctx: MapBuildContext): void {
+  ctx.addZone({ id: 'shrine', x: 0, z: SHRINE_FRONT_Z + 4, radius: 5 });
+
+  const fortunes = ['大吉：今天适合去没去过的地方。', '中吉：路边的小店有惊喜。', '小吉：慢慢走，会看到更多。'];
+  ctx.addInteractable({
+    id: 'offering',
+    at: { x: 0, z: SHRINE_FRONT_Z + 1.2 },
+    prompt: '参拜',
+    onUse: () => {
+      const line = fortunes[Math.floor(Math.random() * fortunes.length)];
+      bus.emit('dialogue:play', { speaker: '', lines: ['你投了一枚硬币，拍了两下手。', `抽到一支签——${line}`] });
+    },
+  });
+
+  const cat = () => kit.group(
+    kit.ball(0.22, COLORS.white, { y: 0.22 }),
+    kit.ball(0.16, COLORS.white, { y: 0.52 }),
+    kit.box(0.1, 0.06, 0.04, ctx.palette.accent[3], { y: 0.38, z: 0.16 }),
+  );
+  const spots: Array<[string, number, number]> = [['torii', -4.5, TORII_Z - 2], ['street', 27, 6.6], ['garden', -14, -20]];
+  for (const [id, x, z] of spots) {
+    const obj = kit.place(cat(), x, z);
+    obj.position.y = 0.35;
+    ctx.addCollectible(obj, { group: 'cat', id });
+  }
+}
 
 function track(ctx: MapBuildContext): { add: Add; meshes: number } {
   const state = { meshes: 0 };

@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import type { Engine } from '@/core/Engine';
 import { bus } from '@/core/events';
 import { modals } from '@/core/ui';
+import { save } from '@/game/save';
 import type { World } from '@/world/World';
 import { createAvatar } from '@/avatar';
 import type { AvatarRig } from '@/avatar/types';
@@ -26,14 +27,18 @@ export class Player {
   private velY = 0;
   private facing = 0;
   private nearbyNpc: string | null = null;
+  private nearbyId: string | null = null;
 
   constructor(private engine: Engine, private world: World) {
-    this.cam = new CameraRig(engine);
-    this.avatar = createAvatar();
+    this.cam = new CameraRig(engine, () => world.colliders);
+    this.avatar = createAvatar(save.data.equipped);
     engine.scene.add(this.avatar.root);
     bus.on('map:loaded', ({ card }) => this.teleport(card.spawn.x, card.spawn.z, card.spawn.yaw));
     bus.on('camera:mode', ({ mode }) => (this.avatar.root.visible = mode === 'third'));
-    bus.on('outfit:equip', ({ outfitId }) => this.avatar.setOutfit(outfitId));
+    bus.on('outfit:equip', ({ outfitId }) => {
+      this.avatar.setOutfit(outfitId);
+      save.setEquipped(outfitId);
+    });
     engine.onUpdate((dt) => this.update(dt));
   }
 
@@ -41,6 +46,7 @@ export class Player {
     this.position.set(x, 0, z);
     this.velY = 0;
     this.facing = this.cam.yaw = yaw;
+    this.cam.snap();
   }
 
   /** 是否有 UI 弹窗打开（此时冻结玩家输入） */
@@ -82,7 +88,7 @@ export class Player {
     this.avatar.animate(dt, move.length(), this.position.y > 0.01);
     this.world.playerPosition.copy(this.position);
 
-    this.checkNpcs(!blocked && input.wasPressed('KeyE'));
+    this.checkInteract(!blocked && input.wasPressed('KeyE'));
   }
 
   /** 圆柱(玩家) vs 轴对齐盒(建筑) 的 XZ 平面推出 */
@@ -113,21 +119,46 @@ export class Player {
     p.z = THREE.MathUtils.clamp(p.z, -half, half);
   }
 
-  private checkNpcs(interact: boolean): void {
-    let best: string | null = null;
-    let bestD = INTERACT_RANGE;
+  /** 找最近的可互动对象（NPC 或物体），广播提示，按 E 时触发 */
+  private checkInteract(pressed: boolean): void {
+    type Hit = { id: string; kind: 'npc' | 'object'; prompt: string; use: () => void };
+    let best: Hit | null = null;
+    let bestD = Infinity;
     for (const n of this.world.npcs) {
       const d = n.object.position.distanceTo(this.position);
-      if (d < bestD) {
+      if (d < INTERACT_RANGE && d < bestD) {
         bestD = d;
-        best = n.id;
+        best = { id: n.id, kind: 'npc', prompt: '交谈', use: () => bus.emit('npc:interact', { npcId: n.id }) };
       }
     }
-    if (best !== this.nearbyNpc) {
-      this.nearbyNpc = best;
-      bus.emit('npc:nearby', { npcId: best });
+    for (const it of this.world.interactables) {
+      const d = Math.hypot(it.position.x - this.position.x, it.position.z - this.position.z);
+      if (d < (it.def.radius ?? INTERACT_RANGE) && d < bestD) {
+        bestD = d;
+        best = {
+          id: it.def.id,
+          kind: 'object',
+          prompt: it.def.prompt,
+          use: () => {
+            if (it.def.once) this.world.interactables.splice(this.world.interactables.indexOf(it), 1);
+            it.def.onUse?.();
+            bus.emit('interact:used', { id: it.def.id });
+          },
+        };
+      }
     }
-    if (interact && best) bus.emit('npc:interact', { npcId: best });
+    const id = best?.id ?? null;
+    if (id !== this.nearbyId) {
+      this.nearbyId = id;
+      bus.emit('interact:nearby', best ? { id: best.id, kind: best.kind, prompt: best.prompt } : { id: null });
+      // 兼容旧事件：只在 NPC 变化时通知
+      const npcId = best?.kind === 'npc' ? best.id : null;
+      if (npcId !== this.nearbyNpc) {
+        this.nearbyNpc = npcId;
+        bus.emit('npc:nearby', { npcId });
+      }
+    }
+    if (pressed && best) best.use();
   }
 }
 

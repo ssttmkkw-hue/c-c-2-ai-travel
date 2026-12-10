@@ -15,7 +15,8 @@
  * - 颜色一律传入调色板里的颜色。
  */
 import * as THREE from 'three';
-import { toonMaterial, addOutline, type ToonOptions } from '@/render/toon';
+import { toonMaterial, type ToonOptions } from '@/render/toon';
+import { FX_LAYER } from '@/render/PostFX';
 
 export interface PartOpts extends ToonOptions {
   x?: number;
@@ -37,7 +38,7 @@ function finish(geo: THREE.BufferGeometry, color: THREE.ColorRepresentation, o: 
   mesh.rotation.set(rx, ry, rz);
   mesh.castShadow = shadow;
   mesh.receiveShadow = true;
-  if (outline) addOutline(mesh);
+  void outline; // 描边改由后期统一绘制，参数保留以兼容旧代码
   return mesh;
 }
 
@@ -84,6 +85,15 @@ export function group(...children: THREE.Object3D[]): THREE.Group {
   const g = new THREE.Group();
   children.forEach((c) => g.add(c));
   return g;
+}
+
+/**
+ * 把物体（及其子节点）放到特效层：不描边、不参与泛光，但有正确的遮挡。
+ * 粒子、云、水面等用了非 toonMaterial 的东西**必须**走这里。
+ */
+export function fx<T extends THREE.Object3D>(obj: T): T {
+  obj.traverse((o) => o.layers.set(FX_LAYER));
+  return obj;
 }
 
 /** 放置物体的小工具：kit.place(obj, x, z, rotY) */

@@ -2,8 +2,9 @@
  * 卡通材质 + 描边。所有可见模型都应通过这里创建材质，保证全局风格一致。
  *
  * - toonMaterial(color)：3 阶硬阴影的 MeshToonMaterial，按颜色缓存复用（不要手动 dispose）
- * - addOutline(mesh)：反向外壳描边（inverted hull）。几何体需大致以自身原点为中心。
- * - setOutlineColor / setOutlineVisible：全局控制
+ * - 材质会额外输出“自发光”到第 2 个渲染目标，供泛光使用（见 PostFX.ts）。
+ *   所以 0 层的物体必须用这里的材质；其他材质放到 FX 层（kit.fx）
+ * - 描边由后期统一绘制，不需要也不能逐物体开关
  */
 import * as THREE from 'three';
 
@@ -20,6 +21,20 @@ const gradientMap = (() => {
 })();
 
 const matCache = new Map<string, THREE.MeshToonMaterial>();
+
+/** 给片元着色器加第 2 个输出：自发光（受雾衰减；不发光的不透明物体写黑色，正好遮住后面的光） */
+function writeEmissiveOutput(shader: { fragmentShader: string }): void {
+  shader.fragmentShader = shader.fragmentShader
+    .replace('void main() {', 'layout(location = 1) out highp vec4 gEmissive;\nvoid main() {')
+    .replace(
+      '#include <dithering_fragment>',
+      `#include <dithering_fragment>
+      gEmissive = vec4(totalEmissiveRadiance, gl_FragColor.a);
+      #ifdef USE_FOG
+        gEmissive.rgb *= 1.0 - fogFactor;
+      #endif`,
+    );
+}
 
 export interface ToonOptions {
   emissive?: string; // 自发光（霓虹灯、灯笼）
@@ -40,36 +55,23 @@ export function toonMaterial(color: THREE.ColorRepresentation, opts: ToonOptions
       transparent: opts.transparent ?? false,
       opacity: opts.opacity ?? 1,
     });
+    m.onBeforeCompile = writeEmissiveOutput;
     matCache.set(key, m);
   }
   return m;
 }
 
 // ---------- 描边 ----------
-const outlineMaterial = new THREE.MeshBasicMaterial({ color: 0x1a1020, side: THREE.BackSide });
-const OUTLINE_TAG = '__outline';
+// 描边现在由后期管线（PostFX）按深度/法线边缘统一绘制，不再给每个 mesh 套外壳。
+// 下面三个函数保留是为了兼容旧代码，都是空操作。
 
-export function setOutlineColor(color: THREE.ColorRepresentation): void {
-  outlineMaterial.color.set(color);
-}
+/** @deprecated 描边颜色由 World 通过 PostFX.setStyle 设置 */
+export function setOutlineColor(_color: THREE.ColorRepresentation): void {}
 
-export function setOutlineVisible(visible: boolean): void {
-  outlineMaterial.visible = visible;
-}
+/** @deprecated 描边开关由设置项 outline 控制（Engine 监听） */
+export function setOutlineVisible(_visible: boolean): void {}
 
-/**
- * 给 mesh 加描边外壳。thickness 是世界单位的大约厚度。
- * 小物体（< 0.3m）建议不加描边，否则会糊成一团。
- */
-export function addOutline(mesh: THREE.Mesh, thickness = 0.04): THREE.Mesh {
-  mesh.geometry.computeBoundingSphere();
-  const r = mesh.geometry.boundingSphere?.radius || 1;
-  const shell = new THREE.Mesh(mesh.geometry, outlineMaterial);
-  shell.name = OUTLINE_TAG;
-  shell.scale.setScalar(1 + thickness / r);
-  shell.castShadow = false;
-  shell.receiveShadow = false;
-  shell.raycast = () => {};
-  mesh.add(shell);
+/** @deprecated 不再需要，原样返回 mesh */
+export function addOutline(mesh: THREE.Mesh, _thickness = 0.04): THREE.Mesh {
   return mesh;
 }

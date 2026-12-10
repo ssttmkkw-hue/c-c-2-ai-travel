@@ -2,8 +2,9 @@ import type { Palette } from '@/render/palette';
 
 /** 东京：黄昏，樱花粉 + 霓虹紫 */
 export const palette: Palette = {
-  sky: '#f6b8c8',
-  fog: '#e9a8c4',
+  sky: '#8f86d6',
+  fog: '#f4b6c6',
+  sunDir: [-0.55, 0.38, -0.74],
   fogNear: 30,
   fogFar: 100,
   sun: '#ffd2b0',
